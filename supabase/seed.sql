@@ -1,0 +1,3 @@
+-- Auth users create their user_profiles rows through the on_auth_user_created trigger.
+-- Promote a local account to admin after signup with:
+-- UPDATE public.user_profiles SET role = 'admin' WHERE email = 'your-email@example.com';

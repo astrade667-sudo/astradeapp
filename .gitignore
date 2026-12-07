@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+/astrader-backend/venv
+
+# Environment variables
+.env
+.env.*
+.env.local
+!.env.example
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node
+node_modules/
+.next/
+out/
+build/
+*.tsbuildinfo
+
+# Logs
+*.log
+npm-debug.log*
+
+# Testing
+coverage/
+.pytest_cache/
+
+# Misc
+*.bak
+*.tmp
+
+# Personal/local work
+devpersonalwork/
+
+# Supabase CLI local state
+/supabase/.temp/
+
+# Local agent/browser state
+/.playwright-mcp/
+/SESSION_SUMMARY.md
