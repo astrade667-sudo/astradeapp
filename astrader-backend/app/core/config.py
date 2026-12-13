@@ -39,15 +39,6 @@ class Settings(BaseSettings):
     zerodha_access_token: Optional[str] = None
 
     # ==========================================================================
-    # Railway Deployment API
-    # ==========================================================================
-    # For automated token deployment via admin dashboard
-    railway_api_token: Optional[str] = None
-    railway_project_id: Optional[str] = None
-    railway_environment_id: Optional[str] = None
-    railway_service_id: Optional[str] = None
-
-    # ==========================================================================
     # Market Data Provider Selection
     # ==========================================================================
     # Which provider to use: "zerodha" or "simulated"

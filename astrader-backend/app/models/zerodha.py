@@ -34,11 +34,11 @@ class ExchangeTokenResponse(BaseModel):
 
 
 class DeployTokenRequest(BaseModel):
-    """Request to deploy new access token to Railway."""
+    """Request to save a renewed access token on the VPS."""
     access_token: str
 
 
 class DeployTokenResponse(BaseModel):
-    """Response for Railway deployment."""
+    """Response for saving a renewed access token."""
     success: bool
     message: str

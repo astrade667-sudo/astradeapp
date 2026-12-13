@@ -1364,7 +1364,7 @@ export async function exchangeZerodhaToken(
 }
 
 /**
- * Deploy new access token to Railway (Admin only)
+ * Save a renewed access token on the VPS and restart the backend (Admin only)
  */
 export async function deployZerodhaToken(
   accessToken: string

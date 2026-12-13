@@ -181,10 +181,10 @@ export default function ZerodhaTokenPage() {
       if (result.success && result.data?.success) {
         setDeployed(true)
         toast.success(result.data.message)
-        // Refresh status after Railway redeploys (takes a bit)
+        // Allow the VPS backend service time to restart before checking status.
         setTimeout(() => {
           fetchStatus()
-        }, 5000)
+        }, 8000)
       } else {
         setStepErrors(prev => ({ ...prev, 5: result.error || 'Deployment failed' }))
         toast.error(result.error || 'Deployment failed')
@@ -516,11 +516,11 @@ export default function ZerodhaTokenPage() {
           )}
         </StepCard>
 
-        {/* Step 5: Deploy to Railway */}
+        {/* Step 5: Save token on the VPS */}
         <StepCard
           stepNumber={5}
-          title="Deploy to Railway"
-          description="Update the environment variable and restart the service"
+          title="Save Token on VPS"
+          description="Update the server configuration and restart the backend"
           status={getStepStatus(5)}
           isLast
         >
@@ -530,7 +530,7 @@ export default function ZerodhaTokenPage() {
                 <div className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg p-3">
                   <p>{stepErrors[5]}</p>
                   <p className="text-zinc-400 mt-2">
-                    You can manually copy the token and update Railway environment variables.
+                    If the restart could not be scheduled, restart astrade-backend.service on the VPS.
                   </p>
                 </div>
               )}
@@ -539,19 +539,18 @@ export default function ZerodhaTokenPage() {
                 <div className="bg-green-500/10 border border-green-500/20 rounded-lg p-4">
                   <div className="flex items-center gap-2 text-green-400 mb-2">
                     <CheckCircle2 className="w-5 h-5" />
-                    <span className="font-medium">Deployment Initiated Successfully</span>
+                    <span className="font-medium">Token Saved Successfully</span>
                   </div>
                   <p className="text-sm text-zinc-400">
-                    Railway is now redeploying the service with the new token.
-                    This may take a minute. The connection status above will update once complete.
+                    The VPS backend is restarting with the renewed token. Connection status will refresh shortly.
                   </p>
                 </div>
               ) : (
                 <>
                   <div className="text-sm text-zinc-400 bg-zinc-900/50 border border-zinc-700 rounded-lg p-3">
                     <p>
-                      This will update <code className="bg-zinc-800 px-1 rounded">ZERODHA_ACCESS_TOKEN</code> in
-                      Railway and trigger a redeployment. The service will restart automatically.
+                      This saves <code className="bg-zinc-800 px-1 rounded">ZERODHA_ACCESS_TOKEN</code> to the VPS
+                      backend configuration and restarts the backend service automatically.
                     </p>
                   </div>
 
@@ -569,21 +568,10 @@ export default function ZerodhaTokenPage() {
                       ) : (
                         <>
                           <Rocket className="w-4 h-4 mr-2" />
-                          Deploy to Railway
+                          Save & Restart VPS
                         </>
                       )}
                     </Button>
-
-                    {tokenData && (
-                      <Button
-                        variant="outline"
-                        onClick={() => copyToClipboard(tokenData.access_token, 'Access token')}
-                        className="border-zinc-700 hover:bg-zinc-700"
-                      >
-                        <Copy className="w-4 h-4 mr-2" />
-                        Copy Token (Manual)
-                      </Button>
-                    )}
                   </div>
                 </>
               )}

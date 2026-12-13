@@ -5,13 +5,18 @@ This router provides a wizard-style workflow to:
 1. Check current Zerodha connection status
 2. Generate OAuth login URL
 3. Exchange request_token for access_token
-4. Deploy new token to Railway environment
+4. Save the new token on the VPS and restart the backend
 """
 
+import asyncio
 import logging
-from typing import Optional
+import os
+import re
+import subprocess
+import tempfile
+import uuid
+from pathlib import Path
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.auth import get_admin_user
@@ -28,6 +33,66 @@ from app.models.zerodha import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/admin/zerodha", tags=["Zerodha Admin"])
+BACKEND_ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
+
+
+def persist_access_token(env_path: Path, access_token: str) -> None:
+    """Atomically persist the renewed token without exposing it in logs."""
+    if not access_token:
+        raise ValueError("Access token cannot be empty")
+
+    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+    updated_lines = []
+    token_written = False
+
+    for line in lines:
+        match = re.match(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", line)
+        if match and match.group(1) == "ZERODHA_ACCESS_TOKEN":
+            updated_lines.append(f"ZERODHA_ACCESS_TOKEN={access_token}")
+            token_written = True
+        else:
+            updated_lines.append(line)
+
+    if not token_written:
+        updated_lines.append(f"ZERODHA_ACCESS_TOKEN={access_token}")
+
+    file_descriptor, temporary_path = tempfile.mkstemp(
+        prefix=".env.", dir=str(env_path.parent), text=True
+    )
+    try:
+        with os.fdopen(file_descriptor, "w", encoding="utf-8") as temporary_file:
+            temporary_file.write("\n".join(updated_lines) + "\n")
+            temporary_file.flush()
+            os.fsync(temporary_file.fileno())
+        os.chmod(temporary_path, 0o600)
+        os.replace(temporary_path, env_path)
+    except Exception:
+        try:
+            os.unlink(temporary_path)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def schedule_backend_restart() -> None:
+    """Schedule a delayed restart so the API can return its response first."""
+    unit_name = f"astrade-backend-restart-{uuid.uuid4().hex[:12]}"
+    subprocess.run(
+        [
+            "/usr/bin/systemd-run",
+            "--quiet",
+            f"--unit={unit_name}",
+            "--on-active=3s",
+            "--collect",
+            "/usr/bin/systemctl",
+            "restart",
+            "astrade-backend.service",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
 
 
 @router.get("/status", response_model=ZerodhaStatusResponse)
@@ -168,98 +233,59 @@ async def deploy_token(
     admin_user: dict = Depends(get_admin_user)
 ):
     """
-    Deploy new access token to Railway environment.
-
-    This endpoint uses Railway's GraphQL API to update the ZERODHA_ACCESS_TOKEN
-    environment variable, triggering a redeployment.
+    Save the new access token to the VPS and restart the backend service.
     """
-    # Check Railway configuration
-    if not all([
-        settings.railway_api_token,
-        settings.railway_project_id,
-        settings.railway_environment_id,
-        settings.railway_service_id
-    ]):
+    if not settings.zerodha_api_key:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Railway API not configured. Set RAILWAY_API_TOKEN, RAILWAY_PROJECT_ID, RAILWAY_ENVIRONMENT_ID, and RAILWAY_SERVICE_ID."
+            detail="Zerodha API key is not configured."
+        )
+    if not request.access_token.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Access token cannot be empty."
         )
 
-    # First, validate the token works
     from kiteconnect import KiteConnect
+
     try:
-        kite = KiteConnect(api_key=settings.zerodha_api_key)
-        kite.set_access_token(request.access_token)
-        profile = kite.profile()
+        def validate_token():
+            kite = KiteConnect(api_key=settings.zerodha_api_key)
+            kite.set_access_token(request.access_token)
+            return kite.profile()
+
+        profile = await asyncio.to_thread(validate_token)
         logger.info(f"Validated new token for user: {profile.get('user_name')}")
     except Exception as e:
+        logger.warning("New Zerodha access token validation failed: %s", type(e).__name__)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid access token: {e}"
+            detail="Invalid access token. Generate a fresh Zerodha token and try again."
         )
 
-    # Deploy to Railway using GraphQL API
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                "https://backboard.railway.app/graphql/v2",
-                headers={
-                    "Authorization": f"Bearer {settings.railway_api_token}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "query": """
-                        mutation variableUpsert($input: VariableUpsertInput!) {
-                            variableUpsert(input: $input)
-                        }
-                    """,
-                    "variables": {
-                        "input": {
-                            "projectId": settings.railway_project_id,
-                            "environmentId": settings.railway_environment_id,
-                            "serviceId": settings.railway_service_id,
-                            "name": "ZERODHA_ACCESS_TOKEN",
-                            "value": request.access_token
-                        }
-                    }
-                },
-                timeout=30.0
-            )
-
-            if response.status_code != 200:
-                logger.error(f"Railway API error: {response.status_code} - {response.text}")
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail=f"Railway API returned status {response.status_code}"
-                )
-
-            result = response.json()
-
-            if "errors" in result:
-                error_msg = result["errors"][0].get("message", "Unknown error")
-                logger.error(f"Railway GraphQL error: {error_msg}")
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail=f"Railway deployment failed: {error_msg}"
-                )
-
-            logger.info(f"Successfully deployed new Zerodha token to Railway. Admin: {admin_user.get('email', 'unknown')}")
-
-            return DeployTokenResponse(
-                success=True,
-                message="Token deployed successfully. Railway will restart the service automatically."
-            )
-
-    except HTTPException:
-        raise
-    except httpx.TimeoutException:
-        raise HTTPException(
-            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            detail="Railway API request timed out. Please try again."
-        )
-    except Exception as e:
-        logger.error(f"Railway deployment error: {e}")
+        persist_access_token(BACKEND_ENV_PATH, request.access_token)
+    except OSError as e:
+        logger.exception("Could not save renewed Zerodha token on the VPS")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Deployment failed: {str(e)}"
-        )
+            detail="Could not save the renewed token on this server."
+        ) from e
+
+    try:
+        schedule_backend_restart()
+    except Exception as e:
+        logger.exception("Token was saved but the VPS backend restart could not be scheduled")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="The token was saved, but the backend restart could not be scheduled. Restart astrade-backend.service on the VPS."
+        ) from e
+
+    logger.info(
+        "Saved renewed Zerodha token on VPS; backend restart scheduled. Admin: %s",
+        admin_user.get("email", "unknown"),
+    )
+    return DeployTokenResponse(
+        success=True,
+        message="Token saved on the VPS. The backend service will restart automatically."
+    )
