@@ -381,7 +381,7 @@ class SimulatedMarketProvider(MarketDataProvider):
 
     async def get_instruments(self, exchanges=None) -> Dict[str, InstrumentSpec]:
         """
-        Return simulated instrument specifications.
+        Return simulated instrument specifications keyed by exchange-qualified symbol.
 
         Args:
             exchanges: List of exchanges to fetch, or single exchange string.
@@ -424,7 +424,7 @@ class SimulatedMarketProvider(MarketDataProvider):
                 else:
                     inst_type = "FUT"
 
-                instruments[symbol] = InstrumentSpec(
+                instruments[f"{inst_exchange}:{symbol}"] = InstrumentSpec(
                     symbol=symbol,
                     exchange=inst_exchange,
                     name=data["name"],

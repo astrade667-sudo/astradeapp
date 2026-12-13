@@ -260,7 +260,7 @@ class MarketDataProvider(ABC):
             exchange: Exchange code (MCX, NSE, etc.)
 
         Returns:
-            Dictionary mapping symbol -> InstrumentSpec
+            Dictionary mapping exchange-qualified symbol -> InstrumentSpec
         """
         pass
 

@@ -202,7 +202,8 @@ class ZerodhaMarketProvider(MarketDataProvider):
             exchanges: List of exchanges to fetch (defaults to [MCX] for backward compatibility)
 
         Returns:
-            Dictionary mapping symbol -> InstrumentSpec for all requested exchanges
+            Dictionary mapping exchange-qualified symbol -> InstrumentSpec
+            for all requested exchanges
         """
         try:
             if not self.kite:
@@ -226,7 +227,8 @@ class ZerodhaMarketProvider(MarketDataProvider):
                 cache_key = exchange.value
                 if cache_key in self._instruments_cache:
                     logger.info(f"Using cached instruments for {exchange.value}")
-                    all_instruments.update(self._instruments_cache[cache_key])
+                    for spec in self._instruments_cache[cache_key].values():
+                        all_instruments[f"{spec.exchange}:{spec.symbol}"] = spec
                     continue
 
                 # Fetch instruments from Zerodha
@@ -280,7 +282,8 @@ class ZerodhaMarketProvider(MarketDataProvider):
                 logger.info(f"Symbols: {', '.join(list(instruments.keys())[:10])}{'...' if len(instruments) > 10 else ''}")
 
                 # Add to all_instruments
-                all_instruments.update(instruments)
+                for spec in instruments.values():
+                    all_instruments[f"{spec.exchange}:{spec.symbol}"] = spec
 
             return all_instruments
 
@@ -743,7 +746,7 @@ class ZerodhaWebSocketProvider(WebSocketProvider):
         self.ticker: Optional[KiteTicker] = None
         self._api_key = settings.zerodha_api_key
         self._access_token = settings.zerodha_access_token
-        self._subscribed_tokens: Dict[int, str] = {}  # token -> symbol mapping
+        self._subscribed_tokens: Dict[int, str] = {}  # token -> exchange-qualified symbol
         self._pending_subscriptions: List[str] = []
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._instruments_cache: Optional[Dict[str, any]] = None  # Cache instruments
@@ -975,10 +978,9 @@ class ZerodhaWebSocketProvider(WebSocketProvider):
                 if INSTRUMENTS:
                     self._instruments_cache = {}
                     for full_symbol, spec in INSTRUMENTS.items():
-                        # full_symbol format: "MCX:GOLD", "NSE:RELIANCE", etc.
-                        # Store by symbol only for lookup: "GOLD", "RELIANCE"
-                        symbol_only = spec.symbol
-                        self._instruments_cache[symbol_only] = spec
+                        # Keep exchange in the key: a stock and its derivative
+                        # can share the same underlying symbol but have different tokens.
+                        self._instruments_cache[full_symbol.upper()] = spec
 
                     logger.info(f"✓ Cached {len(self._instruments_cache)} instruments for WebSocket subscription")
 
@@ -1003,21 +1005,24 @@ class ZerodhaWebSocketProvider(WebSocketProvider):
             instruments = self._instruments_cache
 
             tokens = []
-            for symbol in symbols:
-                # Strip exchange prefix if present
-                if ":" in symbol:
-                    _, symbol = symbol.split(":", 1)
+            for requested_symbol in symbols:
+                requested_symbol = requested_symbol.upper()
+                instrument = instruments.get(requested_symbol)
 
-                symbol = symbol.upper()
-                instrument = instruments.get(symbol)
+                if not instrument and ":" not in requested_symbol:
+                    for exchange in ("MCX", "NFO", "NSE", "CDS", "BSE"):
+                        instrument = instruments.get(f"{exchange}:{requested_symbol}")
+                        if instrument:
+                            break
 
                 if instrument:
                     token = int(instrument.instrument_token)
                     tokens.append(token)
-                    self._subscribed_tokens[token] = symbol
-                    logger.debug(f"  Mapped {symbol} -> token {token}")
+                    full_symbol = f"{instrument.exchange}:{instrument.symbol}"
+                    self._subscribed_tokens[token] = full_symbol
+                    logger.debug(f"  Mapped {requested_symbol} -> token {token}")
                 else:
-                    logger.warning(f"Cannot resolve symbol: {symbol} (not in Zerodha master)")
+                    logger.warning(f"Cannot resolve symbol: {requested_symbol} (not in Zerodha master)")
                     logger.debug(f"Available symbols: {list(instruments.keys())[:10]}...")
                     continue  # Skip this symbol, don't fail entire subscription
 
@@ -1055,15 +1060,14 @@ class ZerodhaWebSocketProvider(WebSocketProvider):
 
             # Resolve symbols to tokens
             tokens = []
-            for symbol in symbols:
-                if ":" in symbol:
-                    _, symbol = symbol.split(":", 1)
-
-                # Find token for symbol
+            for requested_symbol in symbols:
+                requested_symbol = requested_symbol.upper()
                 for token, sym in self._subscribed_tokens.items():
-                    if sym.upper() == symbol.upper():
+                    if sym.upper() == requested_symbol or (
+                        ":" not in requested_symbol
+                        and sym.rsplit(":", 1)[-1].upper() == requested_symbol
+                    ):
                         tokens.append(token)
-                        break
 
             if tokens:
                 await asyncio.to_thread(self.ticker.unsubscribe, tokens)

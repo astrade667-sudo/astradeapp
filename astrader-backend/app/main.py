@@ -81,8 +81,8 @@ async def load_deferred_instruments(market_provider, ws_provider, exchanges):
         # Update global INSTRUMENTS dict
         from app.core.trading_engine import INSTRUMENTS
 
-        for symbol, spec in instruments_p2.items():
-            INSTRUMENTS[f"{spec.exchange}:{symbol}"] = spec
+        for spec in instruments_p2.values():
+            INSTRUMENTS[f"{spec.exchange}:{spec.symbol}"] = spec
 
         logger.info(f"✓ Total instruments after deferred load: {len(INSTRUMENTS)}")
 
@@ -185,8 +185,8 @@ async def lifespan(app: FastAPI):
             # Update global instruments dict for trading engine
             from app.core.trading_engine import INSTRUMENTS
             INSTRUMENTS.clear()
-            for symbol, spec in instruments_p1.items():
-                INSTRUMENTS[f"{spec.exchange}:{symbol}"] = spec
+            for spec in instruments_p1.values():
+                INSTRUMENTS[f"{spec.exchange}:{spec.symbol}"] = spec
 
             # Validate instruments loaded correctly
             logger.info(f"✓ Loaded {len(INSTRUMENTS)} instruments into INSTRUMENTS dict")
