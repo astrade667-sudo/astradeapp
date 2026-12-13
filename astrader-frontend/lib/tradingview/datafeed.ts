@@ -6,6 +6,7 @@
  */
 
 import { getCandles, getInstruments, type Instrument } from '@/lib/api/trading';
+import { getWebSocketUrl } from '@/lib/api/base-url';
 
 // TradingView datafeed types (from charting_library.d.ts)
 interface LibrarySymbolInfo {
@@ -142,7 +143,7 @@ function connectWebSocket(): void {
   if (wsConnection?.readyState === WebSocket.OPEN || wsConnecting) return;
 
   wsConnecting = true;
-  const wsUrl = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:8000/api/ws';
+  const wsUrl = getWebSocketUrl();
 
   try {
     wsConnection = new WebSocket(wsUrl);

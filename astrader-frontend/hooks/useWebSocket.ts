@@ -4,6 +4,7 @@ import { useEffect, useCallback, useRef } from 'react';
 import { create } from 'zustand';
 import { shallow } from 'zustand/shallow';
 import { toast } from 'sonner';
+import { getWebSocketUrl } from '@/lib/api/base-url';
 
 // WebSocket message types
 export enum MessageType {
@@ -342,13 +343,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
       // Get authentication token
       const token = await getAuthToken();
 
-      // Validate WebSocket URL - use production URL if not set
-      const wsUrl =
-        process.env.NEXT_PUBLIC_WS_URL ||
-        (typeof window !== "undefined" &&
-        window.location.hostname === "app.astrader.co.in"
-          ? "wss://astrader-app-mono-repo-production.up.railway.app/api/ws"
-          : "ws://localhost:8000/api/ws");
+      const wsUrl = getWebSocketUrl();
 
       if (!wsUrl) {
         console.error("[WS] NEXT_PUBLIC_WS_URL not configured");
